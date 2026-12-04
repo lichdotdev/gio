@@ -67,7 +67,8 @@ type Backend struct {
 		bufBinds [storageUnits]*Buffer
 	}
 
-	caps driver.Features
+	caps       driver.Features
+	maxTexSize int
 }
 
 type passKey struct {
@@ -154,11 +155,12 @@ func init() {
 
 func newVulkanDevice(api driver.Vulkan) (driver.Device, error) {
 	b := &Backend{
-		physDev:   vk.PhysicalDevice(api.PhysDevice),
-		dev:       vk.Device(api.Device),
-		outFormat: vk.Format(api.Format),
-		caps:      driver.FeatureCompute,
-		passes:    make(map[passKey]vk.RenderPass),
+		physDev:    vk.PhysicalDevice(api.PhysDevice),
+		dev:        vk.Device(api.Device),
+		outFormat:  vk.Format(api.Format),
+		caps:       driver.FeatureCompute,
+		maxTexSize: vk.MaxTextureSize(vk.PhysicalDevice(api.PhysDevice)),
+		passes:     make(map[passKey]vk.RenderPass),
 	}
 	b.queue = vk.GetDeviceQueue(b.dev, api.QueueFamily, api.QueueIndex)
 	cmdPool, err := vk.CreateCommandPool(b.dev, api.QueueFamily)
@@ -264,7 +266,7 @@ func (b *Backend) EndFrame() {
 
 func (b *Backend) Caps() driver.Caps {
 	return driver.Caps{
-		MaxTextureSize: 4096,
+		MaxTextureSize: b.maxTexSize,
 		Features:       b.caps,
 	}
 }

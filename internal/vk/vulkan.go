@@ -1386,6 +1386,15 @@ func GetPhysicalDeviceFormatProperties(physDev PhysicalDevice, format Format) Fo
 	return FormatFeatureFlags(props.optimalTilingFeatures)
 }
 
+// MaxTextureSize is the largest side of a 2D image the device can both sample
+// and render to.
+func MaxTextureSize(physDev PhysicalDevice) int {
+	var props C.VkPhysicalDeviceProperties
+	C.vkGetPhysicalDeviceProperties(funcs.vkGetPhysicalDeviceProperties, physDev, &props)
+	l := props.limits
+	return int(min(l.maxImageDimension2D, l.maxFramebufferWidth, l.maxFramebufferHeight))
+}
+
 func CmdBindDescriptorSets(cmdBuf CommandBuffer, point PipelineBindPoint, layout PipelineLayout, firstSet int, sets []DescriptorSet) {
 	C.vkCmdBindDescriptorSets(funcs.vkCmdBindDescriptorSets, cmdBuf, point, layout, C.uint32_t(firstSet), C.uint32_t(len(sets)), &sets[0], 0, nil)
 }
