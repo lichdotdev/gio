@@ -226,6 +226,12 @@ type shaperImpl struct {
 	outScratchBuf []shaping.Output
 	scratchRunes  []rune
 
+	// emoji is the collection's color emoji face, if any; emojiSpans and
+	// emojiScratch are splitEmoji's buffers.
+	emoji        *font.Face
+	emojiSpans   [][2]int
+	emojiScratch []shaping.Input
+
 	// bitmapGlyphCache caches extracted bitmap glyph images.
 	bitmapGlyphCache bitmapCache
 }
@@ -276,6 +282,9 @@ func (s *shaperImpl) Load(f FontFace) {
 	desc := opentype.FontToDescription(f.Font)
 	face := f.Face.Face()
 	s.collection[face.Font] = true
+	if s.emoji == nil && isColorEmojiFace(face) {
+		s.emoji = face
+	}
 	s.fontMap.AddFace(face, fontscan.Location{File: fmt.Sprint(desc)}, desc)
 	s.addFace(face, f.Font)
 }
@@ -343,7 +352,7 @@ func (s *shaperImpl) shapeText(ppem fixed.Int26_6, lc system.Locale, txt []rune)
 		// the empty string contains no runes.
 		input.Face = s.faces[0]
 	}
-	inputs := s.segmenter.Split(input, s)
+	inputs := s.splitEmoji(txt, s.segmenter.Split(input, s))
 	// Shape all inputs.
 	if needed := len(inputs) - len(s.outScratchBuf); needed > 0 {
 		s.outScratchBuf = slices.Grow(s.outScratchBuf, needed)
