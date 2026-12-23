@@ -636,3 +636,17 @@ func TestInvisibleTruncatorKeepsTheBaseline(t *testing.T) {
 		t.Errorf("truncated line's baseline at %d, want the untruncated %d", truncated, whole)
 	}
 }
+
+// TestDisableSpaceTrimIsCached checks that a layout keeping its trailing space
+// is not answered with the cached one that dropped it.
+func TestDisableSpaceTrimIsCached(t *testing.T) {
+	cache := NewShaper(NoSystemFonts(), WithCollection(gofont.Collection()))
+	for _, keep := range []bool{false, true} {
+		params := Parameters{PxPerEm: fixed.I(20), MaxWidth: 1000, DisableSpaceTrim: keep}
+		cache.layoutParagraph(params, "a ")
+		_, ok := cache.layoutCache.Get(layoutKey{ppem: params.PxPerEm, maxWidth: params.MaxWidth, str: "a ", disableSpaceTrim: keep})
+		if !ok {
+			t.Errorf("layout with DisableSpaceTrim %v is not cached under it", keep)
+		}
+	}
+}

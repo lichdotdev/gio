@@ -3,6 +3,7 @@
 package text
 
 import (
+	"slices"
 	"unicode"
 
 	"github.com/go-text/typesetting/font"
@@ -52,7 +53,7 @@ func (s *shaperImpl) splitEmoji(text []rune, inputs []shaping.Input) []shaping.I
 		i = end
 	}
 	if len(s.emojiSpans) == 0 {
-		return inputs
+		return spacesInTextFace(inputs, text, holdsEmoji, s.ResolveFace)
 	}
 	out := s.emojiScratch[:0]
 	for _, in := range inputs {
@@ -74,6 +75,43 @@ func (s *shaperImpl) splitEmoji(text []rune, inputs []shaping.Input) []shaping.I
 		}
 	}
 	s.emojiScratch = out
+	return spacesInTextFace(out, text, holdsEmoji, s.ResolveFace)
+}
+
+// holdsEmoji reports whether f has emoji: the collection's emoji face, or a
+// system one face resolution found first.
+func holdsEmoji(f *font.Face) bool {
+	if f == nil {
+		return false
+	}
+	_, ok := f.NominalGlyph(emojiWitness)
+	return ok
+}
+
+// spacesInTextFace gives the spaces of the runs in a face isEmoji names the
+// face resolve finds for them. Face resolution leaves a space in the run beside
+// it, and an emoji face's own space is as wide as an emoji.
+func spacesInTextFace(inputs []shaping.Input, text []rune, isEmoji func(*font.Face) bool, resolve func(rune) *font.Face) []shaping.Input {
+	inEmoji := func(in shaping.Input) bool {
+		return slices.ContainsFunc(text[in.RunStart:in.RunEnd], unicode.IsSpace) && isEmoji(in.Face)
+	}
+	if !slices.ContainsFunc(inputs, inEmoji) {
+		return inputs
+	}
+	out := make([]shaping.Input, 0, len(inputs)+2)
+	for _, in := range inputs {
+		if !inEmoji(in) {
+			out = appendRun(out, in)
+			continue
+		}
+		for i := in.RunStart; i < in.RunEnd; i++ {
+			face := in.Face
+			if unicode.IsSpace(text[i]) {
+				face = resolve(text[i])
+			}
+			out = appendRun(out, cut(in, i, i+1, face))
+		}
+	}
 	return out
 }
 
