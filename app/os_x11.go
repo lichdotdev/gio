@@ -931,6 +931,10 @@ func newX11Window(gioWin *callbacks, options []Option) error {
 		C.XCloseDisplay(dpy)
 		return errors.New("x11: XkbSelectEvents failed")
 	}
+	// Without it each repeat of a held key arrives as a release and a press, so a
+	// widget cannot tell a held key from one tapped again. A server that does
+	// not support it keeps sending the pairs.
+	C.XkbSetDetectableAutoRepeat(dpy, C.True, nil)
 	xkb, err := xkb.New()
 	if err != nil {
 		C.XCloseDisplay(dpy)
