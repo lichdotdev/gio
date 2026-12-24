@@ -1145,6 +1145,64 @@ func TestTransfer(t *testing.T) {
 			t.Error("offer was not closed")
 		}
 	})
+
+	t.Run("source types change during drag", func(t *testing.T) {
+		var r Router
+		var ops op.Ops
+		src, tgt := setup(&r, &ops, "text/plain", "text/plain")
+		r.Frame(&ops)
+		r.Queue(
+			pointer.Event{Kind: pointer.Press, Position: f32.Pt(10, 10)},
+			pointer.Event{Kind: pointer.Move, Position: f32.Pt(10, 10)},
+		)
+		assertEventSequence(t, events(&r, -1, transfer.TargetFilter{Target: tgt, Type: "text/plain"}), transfer.InitiateEvent{})
+		events(&r, -1, transfer.SourceFilter{Target: src, Type: "image/png"})
+		events(&r, -1, transfer.TargetFilter{Target: tgt, Type: "image/png"})
+		r.Frame(&ops)
+		r.Queue(pointer.Event{Kind: pointer.Release, Position: f32.Pt(40, 10)})
+		assertEventSequence(t, events(&r, -1, transfer.SourceFilter{Target: src, Type: "image/png"}), transfer.RequestEvent{Type: "image/png"})
+	})
+
+	t.Run("source gone during drag", func(t *testing.T) {
+		for _, drop := range []f32.Point{f32.Pt(50, 10), f32.Pt(100, 100)} {
+			var r Router
+			var ops op.Ops
+			_, tgt := setup(&r, &ops, "file", "file")
+			r.Frame(&ops)
+			r.Queue(
+				pointer.Event{Kind: pointer.Press, Position: f32.Pt(10, 10)},
+				pointer.Event{Kind: pointer.Move, Position: f32.Pt(10, 10)},
+			)
+			// Nothing asks about the source or lays it out any more.
+			ops.Reset()
+			targetArea := clip.Rect(tgtArea).Push(&ops)
+			event.Op(&ops, tgt)
+			targetArea.Pop()
+			target := transfer.TargetFilter{Target: tgt, Type: "file"}
+			for range 3 {
+				events(&r, -1, target)
+				r.Frame(&ops)
+			}
+			r.Queue(pointer.Event{Kind: pointer.Move, Position: f32.Pt(50, 10)})
+			r.Queue(pointer.Event{Kind: pointer.Release, Position: drop})
+			for _, e := range events(&r, -1, target) {
+				if _, ok := e.(transfer.DataEvent); ok {
+					t.Error("target got data from a source that is gone")
+				}
+			}
+			r.Frame(&ops)
+
+			ops.Reset()
+			src, tgt := setup(&r, &ops, "file", "file")
+			r.Frame(&ops)
+			r.Queue(
+				pointer.Event{Kind: pointer.Press, Position: f32.Pt(10, 10)},
+				pointer.Event{Kind: pointer.Move, Position: f32.Pt(10, 10)},
+				pointer.Event{Kind: pointer.Release, Position: f32.Pt(50, 10)},
+			)
+			assertEventSequence(t, events(&r, -1, transfer.SourceFilter{Target: src, Type: "file"}), transfer.RequestEvent{Type: "file"})
+		}
+	})
 }
 
 func TestDeferredInputOp(t *testing.T) {
