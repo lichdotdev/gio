@@ -1241,6 +1241,9 @@ func (b *Backend) BeginRenderPass(tex driver.Texture, d driver.LoadDesc) {
 		// Wait for it by forming an execution barrier.
 		b.waitSems = append(b.waitSems, sem)
 		b.waitStages = append(b.waitStages, vk.PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
+		// The layout transition below must wait too, so it starts from the stage
+		// the semaphore is waited on.
+		t.scope.stage = vk.PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 		// But only for the first pass in a frame.
 		t.acquire = 0
 	}
