@@ -101,3 +101,20 @@ func TestVertCacheKeepsItsSizeUnderSteadyUse(t *testing.T) {
 		t.Error("a cache filled every few frames was allocated again")
 	}
 }
+
+// BenchmarkFramesAfterAPeak builds small frames after one of 60,000 paths,
+// and reports the heap still live at the end.
+func BenchmarkFramesAfterAPeak(b *testing.B) {
+	d := &drawOps{pathCache: newOpCache()}
+	framePaths(d, 60000, 1)
+	b.ReportAllocs()
+	for b.Loop() {
+		framePaths(d, 1000, 2)
+	}
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	b.ReportMetric(float64(m.HeapAlloc)/(1<<20), "live-MB")
+	runtime.KeepAlive(d)
+}
