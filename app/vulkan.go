@@ -20,15 +20,18 @@ type vkContext struct {
 	queueFam   int
 	queue      vk.Queue
 	acquireSem vk.Semaphore
-	presentSem vk.Semaphore
 	fence      vk.Fence
 
-	swchain    vk.Swapchain
-	imgs       []vk.Image
-	views      []vk.ImageView
-	fbos       []vk.Framebuffer
-	format     vk.Format
-	presentIdx int
+	swchain vk.Swapchain
+	imgs    []vk.Image
+	views   []vk.ImageView
+	// presentSems has a semaphore for each image. A present is known to be
+	// done with its semaphore only when its image is acquired again: the
+	// fence covers the submit, not the present.
+	presentSems []vk.Semaphore
+	fbos        []vk.Framebuffer
+	format      vk.Format
+	presentIdx  int
 }
 
 func newVulkanContext(inst vk.Instance, surf vk.Surface) (*vkContext, error) {
@@ -45,15 +48,8 @@ func newVulkanContext(inst vk.Instance, surf vk.Surface) (*vkContext, error) {
 		vk.DestroyDevice(dev)
 		return nil, err
 	}
-	presentSem, err := vk.CreateSemaphore(dev)
-	if err != nil {
-		vk.DestroySemaphore(dev, acquireSem)
-		vk.DestroyDevice(dev)
-		return nil, err
-	}
 	fence, err := vk.CreateFence(dev, vk.FENCE_CREATE_SIGNALED_BIT)
 	if err != nil {
-		vk.DestroySemaphore(dev, presentSem)
 		vk.DestroySemaphore(dev, acquireSem)
 		vk.DestroyDevice(dev)
 		return nil, err
@@ -65,7 +61,6 @@ func newVulkanContext(inst vk.Instance, surf vk.Surface) (*vkContext, error) {
 		queueFam:   qFam,
 		queue:      vk.GetDeviceQueue(dev, qFam, 0),
 		acquireSem: acquireSem,
-		presentSem: presentSem,
 		fence:      fence,
 	}
 	return c, nil
@@ -92,7 +87,7 @@ func (c *vkContext) RenderTarget() (gpu.RenderTarget, error) {
 	c.presentIdx = imgIdx
 	return gpu.VulkanRenderTarget{
 		WaitSem:     uint64(c.acquireSem),
-		SignalSem:   uint64(c.presentSem),
+		SignalSem:   uint64(c.presentSems[imgIdx]),
 		Fence:       uint64(c.fence),
 		Framebuffer: uint64(c.fbos[imgIdx]),
 		Image:       uint64(c.imgs[imgIdx]),
@@ -144,16 +139,15 @@ func (c *vkContext) release() {
 	c.destroySwapchain()
 	vk.DestroyFence(c.dev, c.fence)
 	vk.DestroySemaphore(c.dev, c.acquireSem)
-	vk.DestroySemaphore(c.dev, c.presentSem)
 	vk.DestroyDevice(c.dev)
 	*c = vkContext{}
 }
 
 func (c *vkContext) present() error {
-	return mapSurfaceErr(vk.PresentQueue(c.queue, c.swchain, c.presentSem, c.presentIdx))
+	return mapSurfaceErr(vk.PresentQueue(c.queue, c.swchain, c.presentSems[c.presentIdx], c.presentIdx))
 }
 
-func (c *vkContext) destroyImageViews() {
+func (c *vkContext) destroyImageResources() {
 	for _, f := range c.fbos {
 		vk.DestroyFramebuffer(c.dev, f)
 	}
@@ -162,12 +156,16 @@ func (c *vkContext) destroyImageViews() {
 		vk.DestroyImageView(c.dev, view)
 	}
 	c.views = nil
+	for _, sem := range c.presentSems {
+		vk.DestroySemaphore(c.dev, sem)
+	}
+	c.presentSems = nil
 }
 
 func (c *vkContext) destroySwapchain() {
 	vk.DeviceWaitIdle(c.dev)
 
-	c.destroyImageViews()
+	c.destroyImageResources()
 	if c.swchain != 0 {
 		vk.DestroySwapchain(c.dev, c.swchain)
 		c.swchain = 0
@@ -177,7 +175,7 @@ func (c *vkContext) destroySwapchain() {
 func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
 	vk.DeviceWaitIdle(c.dev)
 
-	c.destroyImageViews()
+	c.destroyImageResources()
 	// Check whether size is valid. That's needed on X11, where ConfigureNotify
 	// is not always synchronized with the window extent.
 	caps, err := vk.GetPhysicalDeviceSurfaceCapabilities(c.physDev, surf)
@@ -222,6 +220,11 @@ func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
 			return err
 		}
 		c.fbos = append(c.fbos, fbo)
+		sem, err := vk.CreateSemaphore(c.dev)
+		if err := mapErr(err); err != nil {
+			return err
+		}
+		c.presentSems = append(c.presentSems, sem)
 	}
 	return nil
 }
