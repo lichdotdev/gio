@@ -3,8 +3,8 @@
 package app
 
 import (
-	"image"
 	"errors"
+	"image"
 	"syscall/js"
 
 	"gioui.org/gpu"

@@ -5,8 +5,8 @@
 package app
 
 import (
-	"image"
 	"gioui.org/internal/egl"
+	"image"
 )
 
 type glContext struct {

@@ -5,8 +5,8 @@
 package app
 
 import (
-	"image"
 	"errors"
+	"image"
 	"unsafe"
 
 	"gioui.org/internal/egl"

@@ -5,8 +5,8 @@
 package app
 
 import (
-	"image"
 	"errors"
+	"image"
 
 	"gioui.org/gpu"
 )

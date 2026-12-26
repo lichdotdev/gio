@@ -28,9 +28,9 @@ static CFTypeRef getViewLayer(CFTypeRef viewRef) {
 import "C"
 
 import (
-	"image"
 	"errors"
 	"fmt"
+	"image"
 	"runtime"
 
 	"gioui.org/gpu"
