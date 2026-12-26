@@ -394,3 +394,22 @@ func TestStrokeRecordedEachFrame(t *testing.T) {
 			drawn(r, b)
 		}))
 }
+
+// A draw of 128x128 pixels is split along the corners of a rounded clip. The
+// references were drawn before it was.
+func TestLargeRoundedClips(t *testing.T) {
+	run(t, func(o *op.Ops) {
+		all := image.Rect(0, 0, 128, 128)
+		defer clip.RRect{Rect: all, NW: 24, NE: 9, SE: 40}.Push(o).Pop()
+		paint.LinearGradientOp{Stop1: f32.Pt(10, 0), Stop2: f32.Pt(120, 90), Color1: red, Color2: blue}.Add(o)
+		paint.PaintOp{}.Add(o)
+		defer clip.UniformRRect(all, 16).Push(o).Pop()
+		defer paint.PushOpacity(o, 0.5).Pop()
+		defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(3, 3))).Push(o).Pop()
+		smallSquares.Add(o)
+		paint.PaintOp{}.Add(o)
+	}, func(r result) {
+		r.expect(0, 0, transparent)
+		r.expect(127, 127, transparent)
+	})
+}

@@ -94,6 +94,7 @@ type drawOps struct {
 	imageOps     []imageOp
 	pathOps      []*pathOp
 	pathOpCache  []pathOp
+	clipStack    []*pathOp
 	qs           quadSplitter
 	pathCache    *opCache
 }
@@ -149,7 +150,13 @@ type pathOp struct {
 	place     placement
 	// culled keeps the path's place in the atlas but skips its stencil,
 	// because the frame's rectangles do not reach it.
-	culled bool
+	culled  bool
+	rounded *roundedRect
+	// tiles is set for a rounded rectangle whose sides fall on pixels.
+	tiles roundedTiles
+	// under holds this path under other parents, or for one tile of it.
+	under []*pathOp
+	tile  int
 }
 
 type imageOp struct {
@@ -1062,8 +1069,9 @@ func (d *drawOps) buildPaths(ctx driver.Device) {
 		if v, exists := d.pathCache.get(p.pathKey); !exists || v.data.data == nil {
 			data := buildPath(ctx, p.pathVerts)
 			d.pathCache.put(p.pathKey, opCacheValue{
-				data:   data,
-				bounds: p.bounds,
+				data:    data,
+				bounds:  p.bounds,
+				rounded: p.rounded,
 			})
 		}
 		p.pathVerts = nil
@@ -1097,6 +1105,20 @@ func (d *drawOps) addClipPath(state *drawState, aux []byte, auxKey opKey, hash u
 		d.pathOps = append(d.pathOps, npath)
 	}
 	state.cpath = npath
+}
+
+// addImage adds img to the frame, and to the layer it is in.
+func (d *drawOps) addImage(img imageOp) {
+	if n := len(d.opacityStack); n > 0 {
+		idx := d.opacityStack[n-1]
+		lb := d.layers[idx].clip
+		if lb.Empty() {
+			d.layers[idx].clip = img.clip
+		} else {
+			d.layers[idx].clip = lb.Union(img.clip)
+		}
+	}
+	d.imageOps = append(d.imageOps, img)
 }
 
 func (d *drawOps) save(id int, state f32.Affine2D) {
@@ -1182,6 +1204,7 @@ loop:
 			quads.key.outline = op.Outline
 			bounds := f32.FRect(op.Bounds)
 			trans, off := transformOffset(state.t)
+			var rounded *roundedRect
 			if len(quads.aux) > 0 {
 				// There is a clipping path, build the gpu data and update the
 				// cache key such that it will be equal only if the transform is the
@@ -1190,8 +1213,13 @@ loop:
 				if v, ok := d.pathCache.get(quads.key); ok {
 					// Since the GPU data exists in the cache aux will not be used.
 					// Why is this not used for the offset shapes?
-					bounds = v.bounds
+					bounds, rounded = v.bounds, v.rounded
 				} else {
+					if op.Outline {
+						if r, ok := roundedRectOf(quads.aux, trans); ok {
+							rounded = &r
+						}
+					}
 					var pathData []byte
 					pathData, bounds = d.buildVerts(
 						quads.aux, trans, quads.key.outline, quads.key.strokeWidth,
@@ -1199,7 +1227,7 @@ loop:
 					quads.aux = pathData
 					// add it to the cache, without GPU data, so the transform can be
 					// reused.
-					d.pathCache.put(quads.key, opCacheValue{bounds: bounds})
+					d.pathCache.put(quads.key, opCacheValue{bounds: bounds, rounded: rounded})
 				}
 			} else {
 				quads.aux, bounds, _ = d.boundsForTransformedRect(bounds, trans)
@@ -1207,6 +1235,10 @@ loop:
 				quads.key = quads.key.SetTransform(trans)
 			}
 			d.addClipPath(&state, quads.aux, quads.key, quads.hash, bounds, off)
+			if rounded != nil {
+				state.cpath.rounded = rounded
+				state.cpath.tiles = rounded.tiles(off)
+			}
 			quads = quadsOp{}
 		case ops.TypePopClip:
 			state.cpath = state.cpath.parent
@@ -1267,22 +1299,13 @@ loop:
 				d.clear = true
 				continue
 			}
-			img := imageOp{
-				path:     state.cpath,
-				clip:     bounds,
-				material: mat,
-			}
-			if n := len(d.opacityStack); n > 0 {
-				idx := d.opacityStack[n-1]
-				lb := d.layers[idx].clip
-				if lb.Empty() {
-					d.layers[idx].clip = img.clip
-				} else {
-					d.layers[idx].clip = lb.Union(img.clip)
+			d.splitClip(state.cpath, bounds, func(path *pathOp, clip image.Rectangle) {
+				m := mat
+				if clip != bounds {
+					m = state.materialFor(bnd, off, partialTrans, clip)
 				}
-			}
-
-			d.imageOps = append(d.imageOps, img)
+				d.addImage(imageOp{path: path, clip: clip, material: m})
+			})
 			if clipData != nil {
 				// we added a clip path that should not remain
 				state.cpath = state.cpath.parent
@@ -1696,6 +1719,11 @@ func (d *drawOps) boundsForTransformedRect(r f32.Rectangle, tr f32.Affine2D) (au
 		if c.Y > bnd.Max.Y {
 			bnd.Max.Y = c.Y
 		}
+	}
+
+	// Scaled onto whole pixels, a rectangle needs no path to clip to it.
+	if sx, hx, _, hy, sy, _ := tr.Elems(); hx == 0 && hy == 0 && sx > 0 && sy > 0 && f32.FRect(bnd.Round()) == bnd {
+		return nil, bnd, ptr
 	}
 
 	// build the GPU vertices

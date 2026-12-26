@@ -37,6 +37,8 @@ type opCacheValue struct {
 	data pathData
 
 	bounds f32.Rectangle
+	// rounded is set for a path that is a rounded rectangle.
+	rounded *roundedRect
 	// the fields below are handled by opCache
 	key  opKey
 	keep bool
