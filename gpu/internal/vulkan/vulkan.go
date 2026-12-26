@@ -66,9 +66,22 @@ type Backend struct {
 		texBinds [texUnits]*Texture
 		bufBinds [storageUnits]*Buffer
 	}
+	// bound is what the current command buffer has bound, to skip binding it
+	// again. A new command buffer has nothing bound.
+	bound boundState
 
 	caps       driver.Features
 	maxTexSize int
+}
+
+// boundState is what a command buffer has bound.
+type boundState struct {
+	pipe    vk.Pipeline
+	descSet vk.DescriptorSet
+	vertBuf vk.Buffer
+	vertOff int
+	// ninputs is the number of vertex inputs vertBuf is bound to.
+	ninputs int
 }
 
 type passKey struct {
@@ -126,6 +139,16 @@ type descPool struct {
 	texBinds   []int
 	imgBinds   []int
 	bufBinds   []int
+	// written holds the graphics sets of this frame by what they bind. A
+	// texture released meanwhile keeps its handles until the next frame
+	// begins, and that empties written.
+	written map[descKey]vk.DescriptorSet
+}
+
+// descKey is the textures a descriptor set binds, by texture unit.
+type descKey [texUnits]struct {
+	view    vk.ImageView
+	sampler vk.Sampler
 }
 
 type Buffer struct {
@@ -243,6 +266,7 @@ func (b *Backend) resetPipes() {
 		}
 		if p.desc.size > 0 {
 			p.desc.size = 0
+			clear(p.desc.written)
 		}
 	}
 }
@@ -848,6 +872,34 @@ func (p *descPool) release(d vk.Device) {
 }
 
 func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPoint vk.PipelineBindPoint, texBinds [texUnits]*Texture, bufBinds [storageUnits]*Buffer) {
+	if bindPoint != vk.PIPELINE_BIND_POINT_GRAPHICS {
+		// Compute pools are not reset between frames, so no set of theirs is
+		// known to bind live objects.
+		descSet := p.writeDescriptorSet(b, texBinds, bufBinds)
+		vk.CmdBindDescriptorSets(cmdBuf, bindPoint, p.layout, 0, []vk.DescriptorSet{descSet})
+		return
+	}
+	var key descKey
+	for _, bind := range p.texBinds {
+		key[bind].view, key[bind].sampler = texBinds[bind].view, texBinds[bind].sampler
+	}
+	descSet, ok := p.written[key]
+	if !ok {
+		descSet = p.writeDescriptorSet(b, texBinds, bufBinds)
+		if p.written == nil {
+			p.written = make(map[descKey]vk.DescriptorSet)
+		}
+		p.written[key] = descSet
+	}
+	if b.bound.descSet == descSet {
+		return
+	}
+	b.bound.descSet = descSet
+	vk.CmdBindDescriptorSets(cmdBuf, bindPoint, p.layout, 0, []vk.DescriptorSet{descSet})
+}
+
+// writeDescriptorSet takes the pool's next set and points it at the bindings.
+func (p *descPool) writeDescriptorSet(b *Backend, texBinds [texUnits]*Texture, bufBinds [storageUnits]*Buffer) vk.DescriptorSet {
 	if p.size == len(p.sets) {
 		l := p.descLayout
 		if l == 0 {
@@ -902,7 +954,7 @@ func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPo
 		write := vk.BuildWriteDescriptorSetBuffer(descSet, bind, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER, buf.buf)
 		vk.UpdateDescriptorSet(b.dev, write)
 	}
-	vk.CmdBindDescriptorSets(cmdBuf, bindPoint, p.layout, 0, []vk.DescriptorSet{descSet})
+	return descSet
 }
 
 // writeAccess are the accesses that write.
@@ -968,6 +1020,10 @@ func (b *Backend) bindPipeline(p *Pipeline, point vk.PipelineBindPoint) {
 	b.pipe = p
 	b.desc.dirty = p.desc.descLayout != 0
 	cmdBuf := b.currentCmdBuf()
+	if b.bound.pipe == p.pipe {
+		return
+	}
+	b.bound.pipe = p.pipe
 	vk.CmdBindPipeline(cmdBuf, point, p.pipe)
 }
 
@@ -998,6 +1054,10 @@ func (b *Backend) BindUniforms(buffer driver.Buffer) {
 func (b *Backend) BindVertexBuffer(buffer driver.Buffer, offset int) {
 	buf := buffer.(*Buffer)
 	cmdBuf := b.currentCmdBuf()
+	if b.bound.vertBuf == buf.buf && b.bound.vertOff == offset && b.bound.ninputs >= b.pipe.ninputs {
+		return
+	}
+	b.bound.vertBuf, b.bound.vertOff, b.bound.ninputs = buf.buf, offset, b.pipe.ninputs
 	b.bindings = b.bindings[:0]
 	b.offsets = b.offsets[:0]
 	for i := 0; i < b.pipe.ninputs; i++ {
@@ -1157,6 +1217,7 @@ func (b *Backend) ensureCmdBuf() vk.CommandBuffer {
 	}
 	b.cmdPool.used++
 	buf := b.cmdPool.current
+	b.bound = boundState{}
 	if err := vk.BeginCommandBuffer(buf); err != nil {
 		panicUnlessLost(err)
 	}
