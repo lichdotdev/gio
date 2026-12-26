@@ -1163,6 +1163,7 @@ loop:
 			idx := d.opacityStack[n-1]
 			d.layers[idx].opEnd = len(d.imageOps)
 			d.opacityStack = d.opacityStack[:n-1]
+			d.foldLayer(idx)
 
 		case ops.TypeStroke:
 			quads.key.strokeWidth = decodeStrokeOp(encOp.Data)
