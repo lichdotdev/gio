@@ -79,6 +79,9 @@ type renderer struct {
 }
 
 type drawOps struct {
+	// vertIdle counts the frames in a row that left vertCache mostly unused.
+	vertIdle int
+
 	reader       ops.Reader
 	states       []f32.Affine2D
 	transStack   []f32.Affine2D
@@ -203,6 +206,15 @@ type material struct {
 	tex     driver.Texture
 	uvTrans f32.Affine2D
 }
+
+const (
+	// vertCacheKeep is the vertex cache's size that is never given back.
+	vertCacheKeep = 1 << 20
+	// vertCacheIdle is how many frames in a row leave three quarters of a
+	// larger vertex cache unused before it is given back: about 2s at 60
+	// frames a second.
+	vertCacheIdle = 120
+)
 
 const (
 	filterLinear  = 0
@@ -910,6 +922,7 @@ func (r *renderer) packStencils(pops *[]*pathOp) {
 		p := ops[i]
 		if p.clip.Empty() {
 			ops[i] = ops[len(ops)-1]
+			ops[len(ops)-1] = nil
 			ops = ops[:len(ops)-1]
 			continue
 		}
@@ -1004,13 +1017,32 @@ func (r *renderer) drawLayers(layers []opacityLayer, ops []imageOp) {
 
 func (d *drawOps) reset(viewport image.Point) {
 	d.viewport = viewport
+	// Cleared and not only truncated: past a frame's length they would keep
+	// the vertices, images and outgrown arrays of the largest frame so far.
+	clear(d.imageOps)
 	d.imageOps = d.imageOps[:0]
+	clear(d.pathOps)
 	d.pathOps = d.pathOps[:0]
+	clear(d.pathOpCache)
 	d.pathOpCache = d.pathOpCache[:0]
-	d.vertCache = d.vertCache[:0]
+	d.resetVertCache()
 	d.transStack = d.transStack[:0]
 	d.layers = d.layers[:0]
 	d.opacityStack = d.opacityStack[:0]
+}
+
+// resetVertCache empties the vertex cache, and drops the array a peak left
+// oversized once vertCacheIdle frames did without it.
+func (d *drawOps) resetVertCache() {
+	if cap(d.vertCache) <= vertCacheKeep || len(d.vertCache) > cap(d.vertCache)/4 {
+		d.vertIdle = 0
+	} else {
+		d.vertIdle++
+	}
+	d.vertCache = d.vertCache[:0]
+	if d.vertIdle >= vertCacheIdle {
+		d.vertCache, d.vertIdle = nil, 0
+	}
 }
 
 func (d *drawOps) collect(root *op.Ops, viewport image.Point) {
@@ -1229,6 +1261,7 @@ loop:
 			if bounds.Min == (image.Point{}) && bounds.Max == d.viewport && rect && mat.opaque && (mat.material == materialColor) && len(d.opacityStack) == 0 {
 				// The image is a uniform opaque color and takes up the whole screen.
 				// Scrap images up to and including this image and set clear color.
+				clear(d.imageOps)
 				d.imageOps = d.imageOps[:0]
 				d.clearColor = mat.color.Opaque()
 				d.clear = true
