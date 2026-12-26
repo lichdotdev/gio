@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"gioui.org/internal/egl"
 )
 
@@ -46,7 +47,7 @@ func (c *glContext) Release() {
 	}
 }
 
-func (c *glContext) Refresh() error {
+func (c *glContext) Refresh(image.Point) error {
 	return nil
 }
 

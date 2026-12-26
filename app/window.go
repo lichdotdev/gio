@@ -60,6 +60,8 @@ type Window struct {
 	// refreshPending is a surface refresh that failed transiently and
 	// must be retried before the next frame draws.
 	refreshPending bool
+	// surfaceSize is the frame size the surface was last refreshed for.
+	surfaceSize image.Point
 	// viewport is the latest frame size with insets applied.
 	viewport image.Rectangle
 	// metric is the metric from the most recent frame.
@@ -157,8 +159,11 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 				sync = true
 			}
 		}
-		if (sync || w.refreshPending) && w.ctx != nil {
-			if err := w.ctx.Refresh(); err != nil {
+		// A frame between a resize and the redraw the window system asks for
+		// has the new size without sync. Drawn on the old surface it would
+		// reach past its framebuffer, which NVIDIA answers with a lost device.
+		if (sync || w.refreshPending || size != w.surfaceSize) && w.ctx != nil {
+			if err := w.ctx.Refresh(size); err != nil {
 				if errors.Is(err, errOutOfDate) {
 					// Surface couldn't be created for transient reasons, as an
 					// X11 surface lagging its ConfigureNotify. The Expose that
@@ -175,6 +180,7 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 				return err
 			}
 			w.refreshPending = false
+			w.surfaceSize = size
 		}
 		if w.ctx != nil {
 			if err := w.ctx.Lock(); err != nil {

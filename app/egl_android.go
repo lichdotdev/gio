@@ -11,6 +11,7 @@ package app
 import "C"
 
 import (
+	"image"
 	"unsafe"
 
 	"gioui.org/internal/egl"
@@ -39,7 +40,7 @@ func (c *androidContext) Release() {
 	}
 }
 
-func (c *androidContext) Refresh() error {
+func (c *androidContext) Refresh(image.Point) error {
 	c.Context.ReleaseSurface()
 	if err := c.win.setVisual(c.Context.VisualID()); err != nil {
 		return err

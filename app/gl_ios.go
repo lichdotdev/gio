@@ -28,6 +28,7 @@ static CFTypeRef getViewLayer(CFTypeRef viewRef) {
 import "C"
 
 import (
+	"image"
 	"errors"
 	"fmt"
 	"runtime"
@@ -114,7 +115,7 @@ func (c *context) Unlock() {
 	C.gio_makeCurrent(0)
 }
 
-func (c *context) Refresh() error {
+func (c *context) Refresh(image.Point) error {
 	if C.gio_makeCurrent(c.ctx) == 0 {
 		return errors.New("[EAGLContext setCurrentContext] failed")
 	}

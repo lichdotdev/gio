@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"unsafe"
 
 	"gioui.org/gpu"
@@ -72,7 +73,6 @@ func (c *x11VkContext) Lock() error {
 
 func (c *x11VkContext) Unlock() {}
 
-func (c *x11VkContext) Refresh() error {
-	_, w, h := c.win.window()
-	return c.ctx.refresh(c.surf, w, h)
+func (c *x11VkContext) Refresh(size image.Point) error {
+	return c.ctx.refresh(c.surf, size.X, size.Y)
 }

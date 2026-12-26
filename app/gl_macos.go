@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"errors"
 	"runtime"
 	"unsafe"
@@ -110,7 +111,7 @@ func (c *glContext) Unlock() {
 	C.gio_unlockContext(c.ctx)
 }
 
-func (c *glContext) Refresh() error {
+func (c *glContext) Refresh(image.Point) error {
 	c.Lock()
 	defer c.Unlock()
 	C.gio_updateContext(c.ctx)

@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"errors"
 	"unsafe"
 
@@ -63,7 +64,7 @@ func (c *wlContext) Release() {
 	}
 }
 
-func (c *wlContext) Refresh() error {
+func (c *wlContext) Refresh(image.Point) error {
 	surf, width, height := c.win.surface()
 	if surf == nil {
 		return errors.New("wayland: no surface")

@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"unsafe"
 
 	"gioui.org/gpu"
@@ -72,7 +73,6 @@ func (c *wlVkContext) Lock() error {
 
 func (c *wlVkContext) Unlock() {}
 
-func (c *wlVkContext) Refresh() error {
-	_, w, h := c.win.surface()
-	return c.ctx.refresh(c.surf, w, h)
+func (c *wlVkContext) Refresh(size image.Point) error {
+	return c.ctx.refresh(c.surf, size.X, size.Y)
 }
