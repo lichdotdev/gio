@@ -31,7 +31,7 @@ type strip struct {
 	cells int
 }
 
-func newBackend(t *testing.T) *Backend {
+func newBackend(t testing.TB) *Backend {
 	t.Helper()
 	inst, err := vk.CreateInstance()
 	if err != nil {
@@ -61,7 +61,7 @@ func newBackend(t *testing.T) *Backend {
 	return b
 }
 
-func must[T any](t *testing.T) func(T, error) T {
+func must[T any](t testing.TB) func(T, error) T {
 	return func(v T, err error) T {
 		t.Helper()
 		if err != nil {
@@ -71,7 +71,7 @@ func must[T any](t *testing.T) func(T, error) T {
 	}
 }
 
-func newStrip(t *testing.T, b *Backend, cells int) *strip {
+func newStrip(t testing.TB, b *Backend, cells int) *strip {
 	t.Helper()
 	b.BeginFrame(nil, false, image.Point{})
 	defer b.EndFrame()
@@ -118,7 +118,7 @@ func newStrip(t *testing.T, b *Backend, cells int) *strip {
 }
 
 // texture is w pixels of c.
-func (s *strip) texture(t *testing.T, w int, c color.RGBA) driver.Texture {
+func (s *strip) texture(t testing.TB, w int, c color.RGBA) driver.Texture {
 	t.Helper()
 	tex := must[driver.Texture](t)(s.b.NewTexture(driver.TextureFormatSRGBA, w, 1, driver.FilterNearest, driver.FilterNearest, driver.BufferBindingTexture))
 	tex.Upload(image.Point{}, image.Pt(w, 1), bytes.Repeat([]byte{c.R, c.G, c.B, c.A}, w), 0)
@@ -241,4 +241,30 @@ func TestDescriptorSetsSurviveTheirPoolGrowing(t *testing.T) {
 	texs, want = append(texs, texs[0]), append(want, want[0])
 	s.draw(0, driver.LoadActionClear, texs...)
 	s.expect(t, want...)
+}
+
+// BenchmarkDrawsOfFewTextures is a frame of 200 draws that take turns between
+// 4 textures, the wait for the GPU included.
+func BenchmarkDrawsOfFewTextures(b *testing.B) {
+	const draws = 200
+	bk := newBackend(b)
+	s := newStrip(b, bk, draws)
+	bk.BeginFrame(nil, false, image.Point{})
+	var texs []driver.Texture
+	for _, c := range []color.RGBA{red, blue, lime, {A: 0xff}} {
+		tex := s.texture(b, 1, c)
+		defer tex.Release()
+		texs = append(texs, tex)
+	}
+	bk.EndFrame()
+	var order []driver.Texture
+	for i := range draws {
+		order = append(order, texs[i%len(texs)])
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		bk.BeginFrame(s.fbo, true, image.Point{})
+		s.draw(0, driver.LoadActionClear, order...)
+		bk.EndFrame()
+	}
 }
