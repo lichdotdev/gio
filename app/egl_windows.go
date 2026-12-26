@@ -6,6 +6,7 @@ package app
 
 import (
 	"gioui.org/internal/egl"
+	"image"
 )
 
 type glContext struct {
@@ -46,7 +47,7 @@ func (c *glContext) Release() {
 	}
 }
 
-func (c *glContext) Refresh() error {
+func (c *glContext) Refresh(image.Point) error {
 	return nil
 }
 

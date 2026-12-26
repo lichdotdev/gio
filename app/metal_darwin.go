@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"image"
 
 	"gioui.org/gpu"
 )
@@ -161,7 +162,7 @@ func (c *mtlContext) Lock() error {
 
 func (c *mtlContext) Unlock() {}
 
-func (c *mtlContext) Refresh() error {
+func (c *mtlContext) Refresh(image.Point) error {
 	resizeDrawable(c.view, c.layer)
 	return nil
 }

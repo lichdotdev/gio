@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"unsafe"
 
 	"gioui.org/internal/egl"
@@ -45,7 +46,7 @@ func (c *x11Context) Release() {
 	}
 }
 
-func (c *x11Context) Refresh() error {
+func (c *x11Context) Refresh(image.Point) error {
 	return nil
 }
 

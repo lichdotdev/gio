@@ -177,7 +177,8 @@ type context interface {
 	API() gpu.API
 	RenderTarget() (gpu.RenderTarget, error)
 	Present() error
-	Refresh() error
+	// Refresh prepares the surface for frames of size.
+	Refresh(size image.Point) error
 	Release()
 	Lock() error
 	Unlock()

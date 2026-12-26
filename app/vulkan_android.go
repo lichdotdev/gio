@@ -5,6 +5,7 @@
 package app
 
 import (
+	"image"
 	"unsafe"
 
 	"gioui.org/gpu"
@@ -73,8 +74,8 @@ func (c *wlVkContext) Lock() error {
 
 func (c *wlVkContext) Unlock() {}
 
-func (c *wlVkContext) Refresh() error {
-	win, w, h := c.win.nativeWindow()
+func (c *wlVkContext) Refresh(size image.Point) error {
+	win, _, _ := c.win.nativeWindow()
 	if c.surf != 0 {
 		c.ctx.destroySwapchain()
 		vk.DestroySurface(c.inst, c.surf)
@@ -85,5 +86,5 @@ func (c *wlVkContext) Refresh() error {
 		return err
 	}
 	c.surf = surf
-	return c.ctx.refresh(c.surf, w, h)
+	return c.ctx.refresh(c.surf, size.X, size.Y)
 }

@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"image"
 	"syscall/js"
 
 	"gioui.org/gpu"
@@ -62,7 +63,7 @@ func (c *glContext) Lock() error {
 
 func (c *glContext) Unlock() {}
 
-func (c *glContext) Refresh() error {
+func (c *glContext) Refresh(image.Point) error {
 	switch c.w.contextStatus {
 	case contextStatusLost:
 		return errOutOfDate

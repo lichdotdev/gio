@@ -73,7 +73,9 @@ func newVulkanContext(inst vk.Instance, surf vk.Surface) (*vkContext, error) {
 const acquireTimeout = uint64(100 * time.Millisecond)
 
 func (c *vkContext) RenderTarget() (gpu.RenderTarget, error) {
-	vk.WaitForFences(c.dev, c.fence)
+	if err := vk.WaitForFences(c.dev, c.fence); err != nil {
+		return nil, mapErr(err)
+	}
 
 	imgIdx, err := vk.AcquireNextImage(c.dev, c.swchain, c.acquireSem, 0, acquireTimeout)
 	if errors.Is(err, vk.TIMEOUT) || errors.Is(err, vk.NOT_READY) {

@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"unsafe"
 
 	"gioui.org/gpu"
@@ -85,7 +86,7 @@ func wrapErr(err error) error {
 	return err
 }
 
-func (c *d3d11Context) Refresh() error {
+func (c *d3d11Context) Refresh(image.Point) error {
 	var width, height int
 	_, width, height = c.win.HWND()
 	if c.renderTarget != nil && width == c.width && height == c.height {
