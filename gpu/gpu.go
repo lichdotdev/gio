@@ -1698,6 +1698,11 @@ func (d *drawOps) boundsForTransformedRect(r f32.Rectangle, tr f32.Affine2D) (au
 		}
 	}
 
+	// Scaled onto whole pixels, a rectangle needs no path to clip to it.
+	if sx, hx, _, hy, sy, _ := tr.Elems(); hx == 0 && hy == 0 && sx > 0 && sy > 0 && f32.FRect(bnd.Round()) == bnd {
+		return nil, bnd, ptr
+	}
+
 	// build the GPU vertices
 	l := len(d.vertCache)
 	d.vertCache = append(d.vertCache, make([]byte, vertStride*4*4)...)
