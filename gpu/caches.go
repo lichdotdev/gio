@@ -40,6 +40,8 @@ type opCacheValue struct {
 	// the fields below are handled by opCache
 	key  opKey
 	keep bool
+	// used is false for a slot in the freelist.
+	used bool
 }
 
 func newTextureCache() *textureCache {
@@ -109,6 +111,7 @@ func (r *opCache) get(key opKey) (o opCacheValue, exist bool) {
 func (r *opCache) put(key opKey, val opCacheValue) {
 	v := r.index[key]
 	val.keep = true
+	val.used = true
 	val.key = key
 	if v == 0 {
 		// not in cache
@@ -133,11 +136,15 @@ func (r *opCache) frame() {
 		if v.keep {
 			continue
 		}
-		if v.data.data != nil {
-			v.data.release()
-			r.cache[i].data.data = nil
+		// A slot already free holds nothing, and its last key may be another
+		// slot's by now.
+		if v.used {
+			if v.data.data != nil {
+				v.data.release()
+			}
+			delete(r.index, v.key)
+			r.cache[i] = opCacheValue{}
 		}
-		delete(r.index, v.key)
 		r.freelist = append(r.freelist, i)
 	}
 }
